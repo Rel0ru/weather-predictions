@@ -1,0 +1,19 @@
+{
+  "name": "weather-predictions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test",
+    "deploy": "wrangler deploy",
+    "migrate": "wrangler d1 migrations apply weather-predictions --remote"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "wrangler": "4.173.1"
+  }
+}

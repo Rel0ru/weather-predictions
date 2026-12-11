@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "weather-predictions",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 300000 },
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "weather-predictions",
+      "database_id": "81b48fc5-d3bb-47c0-b7bb-1bdb9da2b970",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "RAW", "bucket_name": "weather-predictions-raw" }],
+  "durable_objects": {
+    "bindings": [{ "name": "KALSHI_STREAM", "class_name": "KalshiStream" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KalshiStream"] }],
+  "vars": {
+    "KALSHI_REST": "https://api.elections.kalshi.com/trade-api/v2",
+    "KALSHI_WS": "wss://api.elections.kalshi.com/trade-api/ws/v2",
+    "USER_AGENT": "weather-predictions-recorder/1.0"
+  }
+  // Secrets (wrangler secret put): KALSHI_API_KEY_ID, KALSHI_PRIVATE_KEY_B64 (read-only key), ADMIN_TOKEN
+}

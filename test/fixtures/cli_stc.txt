@@ -1,0 +1,100 @@
+
+000
+CDUS43 KMPX 110631
+CLISTC
+
+CLIMATE REPORT 
+NATIONAL WEATHER SERVICE TWIN CITIES/CHANHASSEN MN
+1231 AM CST FRI DEC 11 2026
+
+...................................
+
+...THE ST CLOUD MN CLIMATE SUMMARY FOR DECEMBER 10 2026...
+
+CLIMATE NORMAL PERIOD 1991 TO 2020
+CLIMATE RECORD PERIOD 1893 TO 2026
+
+
+WEATHER ITEM   OBSERVED TIME   RECORD YEAR NORMAL DEPARTURE LAST      
+                VALUE   (LST)  VALUE       VALUE  FROM      YEAR     
+                                                  NORMAL           
+...................................................................
+TEMPERATURE (F)                                                          
+ YESTERDAY                                                           
+  MAXIMUM         40    246 PM  52    1939  28     12       24       
+  MINIMUM         21   1045 PM -26    1977  12      9       11       
+  AVERAGE         31                        20     11       18     
+
+PRECIPITATION (IN)                                                    
+  YESTERDAY        0.00          0.24 1983   0.02  -0.02     0.07     
+  MONTH TO DATE    0.41                      0.30   0.11     0.78     
+  SINCE DEC 1      0.41                      0.30   0.11     0.78     
+  SINCE JAN 1     24.15                     27.91  -3.76    28.18     
+
+SNOWFALL (IN)                                                              
+  YESTERDAY        0.0           2.6  1964   0.3   -0.3      1.4      
+  MONTH TO DATE    0.0                       3.1   -3.1     10.5      
+  SINCE DEC 1      0.0                       3.1   -3.1     10.5      
+  SINCE JUL 1      T                        11.0  -11.0     18.5      
+  SNOW DEPTH       0                                                 
+
+DEGREE DAYS                                                           
+ HEATING                                                              
+  YESTERDAY       34                        45    -11       47        
+  MONTH TO DATE  291                       435   -144      524        
+  SINCE DEC 1    291                       435   -144      524        
+  SINCE JUL 1   1559                      2318   -759     2004        
+
+ COOLING                                                              
+  YESTERDAY        0                         0      0        0        
+  MONTH TO DATE    0                         0      0        0        
+  SINCE DEC 1      0                         0      0        0        
+  SINCE JAN 1    766                       468    298      703        
+...................................................................
+
+
+WIND (MPH)                                                            
+  HIGHEST WIND SPEED    16   HIGHEST WIND DIRECTION    NW (320)       
+  HIGHEST GUST SPEED    20   HIGHEST GUST DIRECTION     W (290)       
+  AVERAGE WIND SPEED     6.4                                        
+
+
+SKY COVER                                                             
+  POSSIBLE SUNSHINE  MM                                                 
+  AVERAGE SKY COVER 0.0                                                 
+
+
+WEATHER CONDITIONS                                                    
+THE FOLLOWING WEATHER WAS RECORDED YESTERDAY.                         
+  NO SIGNIFICANT WEATHER WAS OBSERVED.                                  
+
+
+RELATIVE HUMIDITY (PERCENT)
+ HIGHEST    96          1000 PM                                      
+ LOWEST     57           200 PM                                      
+ AVERAGE    77                                                        
+
+..........................................................
+
+
+THE ST CLOUD MN CLIMATE NORMALS FOR TODAY
+                         NORMAL    RECORD    YEAR                     
+ MAXIMUM TEMPERATURE (F)   27        53      1913                      
+ MINIMUM TEMPERATURE (F)   11       -23      1936                      
+
+
+SUNRISE AND SUNSET                                                    
+DECEMBER 11 2026......SUNRISE   746 AM CST   SUNSET   433 PM CST     
+DECEMBER 12 2026......SUNRISE   747 AM CST   SUNSET   433 PM CST     
+
+
+-  INDICATES NEGATIVE NUMBERS.
+R  INDICATES RECORD WAS SET OR TIED.
+MM INDICATES DATA IS MISSING.
+T  INDICATES TRACE AMOUNT.
+
+
+
+
+$$
+
