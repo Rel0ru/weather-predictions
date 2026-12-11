@@ -25,6 +25,11 @@ export async function paperTrade(
   const exp = await exposure(env, now);
   const held = await env.DB.prepare("SELECT DISTINCT ticker FROM paper_orders WHERE status='filled' AND result IS NULL").all<{ ticker: string }>();
   const holding = new Set(held.results.map((r) => r.ticker));
+  // Log a blocked opportunity at most once per market per hour, so the order log stays readable.
+  const recentRej = await env.DB.prepare("SELECT DISTINCT ticker FROM paper_orders WHERE status='rejected' AND ts_ms > ?")
+    .bind(now - 3600_000)
+    .all<{ ticker: string }>();
+  const rejected = new Set(recentRej.results.map((r) => r.ticker));
   const stmts: D1PreparedStatement[] = [];
   let orders = 0,
     blocked = 0;
@@ -42,6 +47,11 @@ export async function paperTrade(
         if (edge < risk.min_edge) continue;
         const intent = { ticker: s.t, event_ticker: ev.event_ticker, side: c.side, price: c.price, count, model_p: s.p, quote_ts: s.qts ?? 0 };
         const why = checkOrder(intent, risk, exp, now);
+        if (why && rejected.has(s.t)) {
+          blocked++;
+          break;
+        }
+        if (why) rejected.add(s.t);
         stmts.push(
           env.DB.prepare(
             "INSERT INTO paper_orders (ts_ms, ticker, event_ticker, side, price, count, fee, model_p, edge, status, reason) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
