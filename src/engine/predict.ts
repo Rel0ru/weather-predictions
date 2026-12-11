@@ -7,6 +7,7 @@ import { climateDayBounds } from "../lib/time";
 import { latestNbm, metarObs } from "./inputs";
 import { eventDate, latestQuotes, MarketRow, openEvents, Quote } from "./markets";
 import { predictHourlyEvents } from "./predictHourly";
+import { buildRainFeatures, rainDistribution, rainProbability } from "../model/rainDaily";
 
 export interface EventPrediction {
   event_ticker: string;
@@ -20,6 +21,50 @@ export interface EventPrediction {
 }
 
 export const TEMP_MODEL = "temp_daily_v1";
+export const RAIN_MODEL = "rain_daily_v1";
+
+/** Daily rain: each KXRAIN market (one city each) and each KXRAIND* event is predicted separately. */
+export async function predictRainEvents(env: Env, now: number): Promise<EventPrediction[]> {
+  const events = await openEvents(env, ["KXRAIN", "KXRAIND%"], now);
+  const [nbh, nbs] = await Promise.all([latestNbm(env, "nbh", now), latestNbm(env, "nbs", now)]);
+  if (!nbs) return [];
+  const out: EventPrediction[] = [];
+  for (const [ev, ms] of events) {
+    const date = eventDate(ev);
+    if (!date) continue;
+    for (const m of ms) {
+      const rules = m.rules_primary ?? "";
+      if (!/precipitation/i.test(rules)) continue;
+      const cli = rules.match(/CLI([A-Z0-9]{3})\b/)?.[1] ?? (rules.match(/\(K([A-Z0-9]{3})\)/)?.[1] ?? (/Central Park/.test(rules) ? "NYC" : undefined));
+      const st = cli ? domesticByCli(cli) : undefined;
+      if (!st) continue;
+      const [icao, , , tz] = st;
+      const [start, end] = climateDayBounds(date, tz);
+      if (end <= now) continue;
+      const r = await env.DB.prepare(
+        "SELECT obs_ms, precip_in, metar_type FROM metar WHERE icao=? AND obs_ms > ? AND obs_ms < ? AND first_seen_ms <= ? AND precip_in IS NOT NULL",
+      )
+        .bind(icao, start, now, now)
+        .all<{ obs_ms: number; precip_in: number; metar_type: string | null }>();
+      const hourly = r.results.filter((x) => x.metar_type !== "HF").map((x) => [x.obs_ms, x.precip_in] as [number, number]);
+      const hfMax = Math.max(0, ...r.results.filter((x) => x.metar_type === "HF").map((x) => x.precip_in));
+      const f = buildRainFeatures(now, start, end, nbh?.get(icao) ?? null, nbs.get(icao), hourly);
+      f.so_far = Math.max(f.so_far, hfMax);
+      const p = rainProbability(f);
+      out.push({
+        event_ticker: ms.length > 1 ? m.ticker : ev,
+        series_ticker: m.series_ticker,
+        title: ms.length > 1 ? `${m.title ?? "Rain"} (${m.yes_sub_title ?? cli})` : m.title,
+        close_ms: m.close_ms,
+        model: RAIN_MODEL,
+        dist: rainDistribution(p),
+        features: { ...f, p, station: icao, date, nbm: { nbh: nbh?.cycleMs ?? null, nbs: nbs.cycleMs } },
+        markets: [m],
+      });
+    }
+  }
+  return out;
+}
 
 export async function predictTempEvents(env: Env, now: number): Promise<EventPrediction[]> {
   const events = await openEvents(env, ["KXHIGH%", "KXLOW%"], now);
@@ -83,7 +128,11 @@ export async function runPredictions(
   now = Date.now(),
   which: { temp: boolean; hourly: boolean } = { temp: true, hourly: true },
 ): Promise<{ events: number; stored: number; rows: Array<EventPrediction & { strikes: StrikeRow[] }> }> {
-  const preds = [...(which.temp ? await predictTempEvents(env, now) : []), ...(which.hourly ? await predictHourlyEvents(env, now) : [])];
+  const preds = [
+    ...(which.temp ? await predictTempEvents(env, now) : []),
+    ...(which.temp ? await predictRainEvents(env, now) : []),
+    ...(which.hourly ? await predictHourlyEvents(env, now) : []),
+  ];
   const quotes: Map<string, Quote> = await latestQuotes(env, preds.flatMap((p) => p.markets.map((m) => m.ticker)), now);
   const last = await env.DB.prepare("SELECT event_ticker, ts_ms, strikes FROM latest_predictions").all<{ event_ticker: string; ts_ms: number; strikes: string }>();
   const lastBy = new Map(last.results.map((r) => [r.event_ticker, r]));

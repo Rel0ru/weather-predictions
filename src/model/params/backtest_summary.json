@@ -24,6 +24,40 @@
     }
    ],
    "pnl": "Simulated: 5508 trades, P&L $-246.94 per 1-contract positions (staked $1823.61), win rate 30%. By hours to day end: {0: (2, 0.21), 6: (104, -10.2), 12: (230, -7.38), 18: (486, -11.47), 24: (727, -38.06), 30: (3959, -180.03)}"
+  },
+  "daily rain, KXRAIN (Oct 1 \u2013 Dec 10, 2026)": {
+   "note": "P(CLI precip >= 0.01\"). Decision points every NBM cycle. Market = mid of the last hourly candle before the decision (spread <= 20 cents). Simulated taker fills at the worse adjacent hourly quote, min edge 0.04 after fees.",
+   "rows": [
+    {
+     "name": "Model, all stations",
+     "n": 31859,
+     "brier": 0.057507245737050586,
+     "logloss": 0.18574445409857643
+    },
+    {
+     "name": "NBM PoP as published",
+     "n": 31859,
+     "brier": 0.06618451912022866,
+     "logloss": 0.21929087132769123
+    },
+    {
+     "name": "Climatology",
+     "n": 31859,
+     "brier": 0.25644470440226164,
+     "logloss": 0.7090757517431854
+    },
+    {
+     "name": "Model, where quoted",
+     "n": 6460,
+     "brier": 0.1017548262345699
+    },
+    {
+     "name": "Market mid, same moments",
+     "n": 6460,
+     "brier": 0.09260155185758513
+    }
+   ],
+   "pnl": "Simulated: 763 trades, P&L $-21.40 on 1-contract positions, win rate 42%."
   }
  }
 }

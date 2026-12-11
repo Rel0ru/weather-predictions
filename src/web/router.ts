@@ -95,6 +95,7 @@ const FAMILIES: Array<[string, string, (s: string) => boolean]> = [
   ["high", "Daily high", (s) => s.startsWith("KXHIGH")],
   ["low", "Daily low", (s) => s.startsWith("KXLOW")],
   ["hourly", "Hourly", (s) => s.startsWith("KXTEMP")],
+  ["rain", "Rain", (s) => s.startsWith("KXRAIN")],
   ["edge", "Edge ≥ 5¢", () => true],
 ];
 
@@ -110,6 +111,7 @@ async function marketsPage(env: Env, url: URL): Promise<string> {
     const f = JSON.parse(r.features) as Record<string, any>;
     const sm = JSON.parse(r.summary) as { mean: number; q10: number; q50: number; q90: number };
     const hourly = r.model.startsWith("hourly");
+    const rain = r.model.startsWith("rain");
     let best = 0;
     const trs = strikes
       .map((s) => {
@@ -131,14 +133,16 @@ async function marketsPage(env: Env, url: URL): Promise<string> {
       .join("");
     if (fam === "edge" && best < 0.05) continue;
     const unit = "°";
-    const inputs = hourly
+    const inputs = rain
+      ? `${f.station} · NBM ${f.nbm?.nbs ? new Date(f.nbm.nbs).toISOString().slice(11, 13) + "z" : "–"} · ${f.so_far >= 0.01 ? `rain observed today (${f.so_far.toFixed(2)}")` : "no rain observed yet"} · max hourly PoP ${Math.max(0, ...(f.p01 ?? []))}%`
+      : hourly
       ? `index now ${f.it?.toFixed?.(2)}° (${ago(f.index_t)}), ${Math.round(f.lead_min)} min to the hour`
       : `${f.station} · NBM ${f.nbm?.nbs ? new Date(f.nbm.nbs).toISOString().slice(11, 13) + "z" : "–"} · ${
           f.obs_extreme_f !== null && f.obs_extreme_f !== undefined ? `observed ${f.kind === "high" ? "max" : "min"} so far ${Math.round(f.obs_extreme_f)}°` : "day not started"
         }${f.txn !== null && f.txn !== undefined ? ` · NBM ${f.kind === "high" ? "max" : "min"} ${f.txn}°` : ""}`;
     cards.push(`<div class="card"><div class="head"><h3>${esc(r.title ?? r.event_ticker)}</h3><span class="meta">closes ${new Date(r.close_ms ?? 0).toISOString().slice(5, 16).replace("T", " ")}Z · updated ${ago(r.ts_ms)}</span></div>
-<div class="meta">${esc(r.event_ticker)} · ${inputs} · median ${hourly ? sm.q50.toFixed(2) : sm.q50}${unit}, 80% range ${hourly ? sm.q10.toFixed(2) : sm.q10}–${hourly ? sm.q90.toFixed(2) : sm.q90}${unit}</div>
-${distBars(JSON.parse(r.dist), unit)}
+<div class="meta">${esc(r.event_ticker)} · ${inputs} ${rain ? "" : `· median ${hourly ? sm.q50.toFixed(2) : sm.q50}${unit}, 80% range ${hourly ? sm.q10.toFixed(2) : sm.q10}–${hourly ? sm.q90.toFixed(2) : sm.q90}${unit}`}</div>
+${rain ? "" : distBars(JSON.parse(r.dist), unit)}
 <div class="scroll"><table><tr><th>Strike</th><th>Model %</th><th>Bid</th><th>Ask</th><th>Edge ¢</th></tr>${trs}</table></div></div>`);
   }
   const body = `<div class="filters">${chips}</div>

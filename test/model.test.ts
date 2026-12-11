@@ -76,3 +76,11 @@ describe("hourly index model", () => {
     expect(priceStrike(a, { strike_type: "greater", floor_strike: 44.99, cap_strike: null })!).toBeGreaterThan(0.5);
   });
 });
+
+import { rainProbability } from "../src/model/rainDaily";
+describe("daily rain model matches the Python fit", () => {
+  const cases = JSON.parse(fx("rain_parity.json")) as Array<{ f: any; p: number }>;
+  it.each(cases.map((c, i) => [i, c] as const))("case %i", (_i, c) => {
+    expect(Math.abs(rainProbability(c.f) - c.p)).toBeLessThan(1e-9);
+  });
+});
