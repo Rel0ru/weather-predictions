@@ -82,8 +82,10 @@ export class KalshiStream extends DurableObject<Env> {
   }
 
   private async ensure() {
+    // The cron calls this every minute, so it also backstops the alarm: re-arm a missing or stale alarm
+    // and do any overdue periodic work here.
     const alarm = await this.ctx.storage.getAlarm();
-    if (!alarm) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+    if (!alarm || alarm < Date.now() - 2 * ALARM_MS) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
     if (this.ws && Date.now() - this.lastMsgAt > 90_000) {
       try {
         this.ws.close(1000, "stale");
@@ -91,13 +93,13 @@ export class KalshiStream extends DurableObject<Env> {
       this.ws = null;
     }
     if (!this.ws && !this.connecting && Date.now() >= this.nextConnectAt) await this.openSocket();
+    if (this.ws && Date.now() - this.lastResub > RESUB_MS) await this.resubscribe();
+    if (Date.now() - this.lastFlush > FLUSH_MS || this.book.length + this.rfq.length > 20_000) await this.flush();
   }
 
   async alarm() {
     try {
       await this.ensure();
-      if (this.ws && Date.now() - this.lastResub > RESUB_MS) await this.resubscribe();
-      if (Date.now() - this.lastFlush > FLUSH_MS || this.book.length + this.rfq.length > 20_000) await this.flush();
     } catch (e) {
       this.lastError = String(e);
     } finally {
@@ -123,7 +125,11 @@ export class KalshiStream extends DurableObject<Env> {
       this.sids = {};
       this.subscribed.clear();
       this.seq = {};
-      ws.addEventListener("message", (ev) => this.onMessage(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer)));
+      ws.addEventListener("message", (ev) => {
+        // A frame can carry several newline-separated messages and ends with a newline.
+        const text = typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data as ArrayBuffer);
+        for (const part of text.split("\n")) if (part.trim()) this.onMessage(part.trim());
+      });
       const drop = (why: string) => {
         if (this.ws === ws) {
           this.ws = null;
@@ -227,6 +233,7 @@ export class KalshiStream extends DurableObject<Env> {
   }
 
   private async flush() {
+    this.lastFlush = Date.now(); // set first so a concurrent ensure() does not start a second flush
     const book = this.book;
     const rfq = this.rfq;
     this.book = [];
