@@ -38,6 +38,9 @@ export class KalshiStream extends DurableObject<Env> {
   private lifecycle: Array<{ ticker: string; result: string | null; value: string | null; ts: number; type: string }> = [];
   // RFQs arrive at tens per second; D1 gets one aggregate row per market per flush, R2 gets every message.
   private rfqAgg = new Map<string, { n: number; deleted: number; first: number; last: number; maxContracts: number; sumContracts: number }>();
+  private lastRfqFlush = Date.now();
+  // D1 row writes are metered: RFQ aggregates (tens of thousands of markets an hour) are written hourly.
+  private static RFQ_FLUSH_MS = 60 * 60_000;
   private counts: Record<string, number> = {};
   private msgId = 1;
   private lastError = "";
@@ -267,7 +270,8 @@ export class KalshiStream extends DurableObject<Env> {
         );
     }
     this.lifecycle = [];
-    for (const [t, a] of this.rfqAgg) {
+    const flushRfq = Date.now() - this.lastRfqFlush >= KalshiStream.RFQ_FLUSH_MS;
+    for (const [t, a] of flushRfq ? this.rfqAgg : new Map()) {
       stmts.push(
         this.env.DB.prepare(
           `INSERT INTO rfq_markets (market_ticker, first_seen_ms, last_seen_ms, rfqs, deletes, max_contracts, sum_contracts) VALUES (?,?,?,?,?,?,?)
@@ -276,7 +280,10 @@ export class KalshiStream extends DurableObject<Env> {
         ).bind(t, a.first, a.last, a.n, a.deleted, a.maxContracts, a.sumContracts),
       );
     }
-    this.rfqAgg.clear();
+    if (flushRfq) {
+      this.rfqAgg.clear();
+      this.lastRfqFlush = Date.now();
+    }
     try {
       await writeStreamBundle(this.env, "kalshi-ws", lines);
       await runBatches(this.env, stmts);
