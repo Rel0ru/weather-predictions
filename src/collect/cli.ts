@@ -1,13 +1,13 @@
 // NWS CLI products straight from api.weather.gov, for the stations Kalshi settles on.
-import { TWC_DOMESTIC } from "../config/stations";
+import { CLI_STATIONS } from "../config/tracked";
 import { parseCli } from "../lib/cli";
-import { archiveNew, runBatches } from "../lib/raw";
+import { hashItems, runBatches, writeBundle } from "../lib/raw";
 
 const NWS = "https://api.weather.gov";
 
 export async function collectCli(env: Env): Promise<unknown> {
   const now = Date.now();
-  const wanted = new Set(TWC_DOMESTIC.map((d) => d[1]));
+  const wanted = new Set<string>(CLI_STATIONS);
   const headers = { "User-Agent": env.USER_AGENT, Accept: "application/ld+json" };
   const list = await fetch(`${NWS}/products?type=CLI&limit=200`, { headers });
   if (!list.ok) throw new Error(`nws list ${list.status}`);
@@ -39,7 +39,7 @@ export async function collectCli(env: Env): Promise<unknown> {
       skip.add(g.id);
       continue;
     }
-    await archiveNew(env, "nws-cli", [{ key: `cli:${g.id}`, body: prod, published_ms: Date.parse(g.issuanceTime), url: `${NWS}/products/${g.id}` }], now);
+    await writeBundle(env, "nws-cli", await hashItems([{ key: `cli:${g.id}`, body: prod, published_ms: Date.parse(g.issuanceTime), url: `${NWS}/products/${g.id}` }], now));
     stmts.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO cli_products (product_id, cli_id, wfo, issued_ms, climate_date, high_f, low_f, precip_in, precip_trace,

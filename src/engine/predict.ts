@@ -1,5 +1,6 @@
 // Runs every model on every open event it covers and records the predictions next to the market's quotes.
 import { domesticByCli } from "../config/stations";
+import { TRACKED_SERIES } from "../config/tracked";
 import { Discrete, mean, priceStrike, quantile } from "../model/dist";
 import { buildTempFeatures, tempDistribution, TempKind } from "../model/tempDaily";
 import { runBatches } from "../lib/raw";
@@ -25,7 +26,7 @@ export const RAIN_MODEL = "rain_daily_v1";
 
 /** Daily rain: each KXRAIN market (one city each) and each KXRAIND* event is predicted separately. */
 export async function predictRainEvents(env: Env, now: number): Promise<EventPrediction[]> {
-  const events = await openEvents(env, ["KXRAIN", "KXRAIND%"], now);
+  const events = await openEvents(env, ["KXRAIN"], now);
   const [nbh, nbs] = await Promise.all([latestNbm(env, "nbh", now), latestNbm(env, "nbs", now)]);
   if (!nbs) return [];
   const out: EventPrediction[] = [];
@@ -67,7 +68,7 @@ export async function predictRainEvents(env: Env, now: number): Promise<EventPre
 }
 
 export async function predictTempEvents(env: Env, now: number): Promise<EventPrediction[]> {
-  const events = await openEvents(env, ["KXHIGH%", "KXLOW%"], now);
+  const events = await openEvents(env, ["KXHIGHTHOU", "KXLOWTHOU"], now);
   const [nbh, nbs, nbp] = await Promise.all([latestNbm(env, "nbh", now), latestNbm(env, "nbs", now), latestNbm(env, "nbp", now)]);
   if (!nbs) return [];
   const out: EventPrediction[] = [];
@@ -161,6 +162,7 @@ export async function runPredictions(
         return !o || Math.abs((o.p ?? 0) - (s.p ?? 0)) >= 0.005 || o.bid !== s.bid || o.ask !== s.ask;
       });
     }
+    // D1 writes only when something changed (rows written are metered)
     if (changed) {
       stored++;
       stmts.push(
@@ -168,15 +170,20 @@ export async function runPredictions(
           "INSERT OR REPLACE INTO predictions (event_ticker, ts_ms, model, series_ticker, summary, dist, strikes, features) VALUES (?,?,?,?,?,?,?,?)",
         ).bind(p.event_ticker, now, p.model, p.series_ticker, JSON.stringify(summary), dist, strikesJ, feats),
       );
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR REPLACE INTO latest_predictions (event_ticker, ts_ms, model, series_ticker, title, close_ms, summary, dist, strikes, features)
+           VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        ).bind(p.event_ticker, now, p.model, p.series_ticker, p.title, p.close_ms, JSON.stringify(summary), dist, strikesJ, feats),
+      );
     }
-    stmts.push(
-      env.DB.prepare(
-        `INSERT OR REPLACE INTO latest_predictions (event_ticker, ts_ms, model, series_ticker, title, close_ms, summary, dist, strikes, features)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      ).bind(p.event_ticker, changed || !prev ? now : prev.ts_ms, p.model, p.series_ticker, p.title, p.close_ms, JSON.stringify(summary), dist, strikesJ, feats),
-    );
   }
-  stmts.push(env.DB.prepare("DELETE FROM latest_predictions WHERE close_ms < ?").bind(now - 3600_000));
+  // Drop predictions for events that are no longer tracked or have closed
+  stmts.push(
+    env.DB.prepare(
+      `DELETE FROM latest_predictions WHERE close_ms < ? OR series_ticker NOT IN (${TRACKED_SERIES.map(() => "?").join(",")})`,
+    ).bind(now - 3600_000, ...TRACKED_SERIES),
+  );
   await runBatches(env, stmts);
   return { events: preds.length, stored, rows };
 }

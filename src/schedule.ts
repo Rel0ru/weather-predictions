@@ -3,7 +3,8 @@ import { collectOpenMarkets, collectSeries, collectSettlements } from "./collect
 import { collectMetar } from "./collect/metar";
 import { collectHfMetar } from "./collect/hfMetar";
 import { collectNbm } from "./collect/nbm";
-import { collectTwc, collectTwcWeekly } from "./collect/twc";
+import { collectTwc } from "./collect/twc";
+import { TRACKED_SERIES } from "./config/tracked";
 import { collectIndexCalibrations, collectWeatherIndex } from "./collect/weatherIndex";
 import { runCollector } from "./lib/state";
 import { runPredictions } from "./engine/predict";
@@ -16,20 +17,20 @@ async function ensureStream(env: Env) {
 
 export async function runSchedule(env: Env, when: number): Promise<void> {
   const minute = new Date(when).getUTCMinutes();
+  const persist = minute % 5 === 0; // per-minute collectors record status every 5 minutes (errors always)
   const kalshi = async () => {
-    await runCollector(env, "weather_index", () => collectWeatherIndex(env));
-    const haveSeries = await env.DB.prepare("SELECT COUNT(*) AS n FROM series").first<{ n: number }>();
-    if (minute % 60 === 7 || !haveSeries?.n) await runCollector(env, "series", () => collectSeries(env));
+    await runCollector(env, "weather_index", () => collectWeatherIndex(env), persist);
+    const tracked = await env.DB.prepare("SELECT COUNT(*) AS n FROM series WHERE tracked=1").first<{ n: number }>();
+    if (minute % 60 === 7 || tracked?.n !== TRACKED_SERIES.length) await runCollector(env, "series", () => collectSeries(env));
     if (minute % 60 === 9) await runCollector(env, "index_calibrations", () => collectIndexCalibrations(env));
-    await runCollector(env, "open_markets", () => collectOpenMarkets(env));
+    await runCollector(env, "open_markets", () => collectOpenMarkets(env), persist);
     if (minute % 5 === 2) await runCollector(env, "settlements", () => collectSettlements(env));
   };
   const other = async () => {
-    await runCollector(env, "metar", () => collectMetar(env));
+    await runCollector(env, "metar", () => collectMetar(env), persist);
     if (minute % 3 === 0) await runCollector(env, "cli", () => collectCli(env));
     if (minute % 5 === 2) await runCollector(env, "metar_hf", () => collectHfMetar(env));
     if (minute % 5 === 1) await runCollector(env, "twc", () => collectTwc(env, { deep: minute % 30 === 1 }));
-    if (minute % 30 === 4) await runCollector(env, "twc_weekly", () => collectTwcWeekly(env));
   };
   const nbm = async () => {
     if (minute % 5 === 3) await runCollector(env, "nbm", () => collectNbm(env));
@@ -38,7 +39,7 @@ export async function runSchedule(env: Env, when: number): Promise<void> {
     kalshi(),
     other(),
     nbm(),
-    runCollector(env, "stream", () => ensureStream(env)),
+    runCollector(env, "stream", () => ensureStream(env), persist),
   ]);
   // Models run after this minute's inputs are in: hourly every minute, daily every 5 minutes.
   await runCollector(env, "predict", async () => {
@@ -47,5 +48,5 @@ export async function runSchedule(env: Env, when: number): Promise<void> {
     const paper = await paperTrade(env, res.rows, now);
     const settled = await settlePaper(env);
     return { events: res.events, stored: res.stored, paper, settled };
-  });
+  }, persist);
 }
