@@ -317,10 +317,22 @@ def check_monthly(all_markets, kind):
         by_ev = collections.defaultdict(list)
         for m in ms: by_ev[m['event_ticker']].append(m)
         for ev, group in sorted(by_ev.items()):
-            st = station_of(group[0]['rules_primary'])
+            st = station_of(group[0]['rules_primary']) or station_of(group[0].get('rules_secondary'))
             mm = re.fullmatch(r'(\d{2})([A-Z]{3})', ev.split('-')[1])
             v = event_value(group)
-            if not mm or v is None: stats['unparsed'] += 1; continue
+            if not mm: stats['unparsed'] += 1; continue
+            if v is None:
+                # no published value: check the YES/NO results against the CLI month total instead
+                y, mo = 2000 + int(mm[1]), MONTHS[mm[2]]
+                days = {d: r for d, r in cli.get('K' + (st or ''), {}).items() if d.startswith(f'{y}-{mo:02d}')}
+                if st and days:
+                    key = 'precip' if kind == 'rain' else 'snow'
+                    tot = round(sum(precip_val(r.get(key)) or 0 for r in days.values()), 2)
+                    ok = all(implied_result(m, tot) == (m['result'] == 'yes') for m in group if m.get('result') in ('yes', 'no'))
+                    stats['no_value_results_consistent' if ok else 'no_value_results_inconsistent'] += 1
+                    if not ok and len(ex) < 3: ex.append(f'{ev}: no value; CLI total {tot}; results {[(m["floor_strike"], m["result"]) for m in group]}')
+                else: stats['unparsed'] += 1
+                continue
             y, mo = 2000 + int(mm[1]), MONTHS[mm[2]]
             if not st:
                 stats['no_station'] += 1
@@ -353,4 +365,4 @@ if __name__ == '__main__':
     if 'rainm' in fams:
         print(fmt_rows('Monthly precipitation vs sum of daily CLI and CLI month-to-date', check_monthly(allm, 'rain'), ['events', 'sum_match', 'sum_diff', 'mtd_match', 'mtd_diff', 'no_station', 'no_cli'])); print()
     if 'snowm' in fams:
-        print(fmt_rows('Monthly snowfall vs sum of daily CLI and CLI month-to-date', check_monthly(allm, 'snow'), ['events', 'sum_match', 'sum_diff', 'mtd_match', 'mtd_diff', 'no_station', 'no_cli'])); print()
+        print(fmt_rows('Monthly snowfall vs sum of daily CLI and CLI month-to-date', check_monthly(allm, 'snow'), ['events', 'sum_match', 'sum_diff', 'mtd_match', 'mtd_diff', 'no_value_results_consistent', 'no_value_results_inconsistent', 'no_cli'])); print()

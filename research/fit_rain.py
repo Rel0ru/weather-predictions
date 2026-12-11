@@ -76,6 +76,13 @@ def main():
         'climatology': score([(cl[(r['station'], r['month'])][0] / cl[(r['station'], r['month'])][1], r['y']) for r in test]),
     }
     print('test rows', len(test), json.dumps(res, indent=1))
+    def rel(xs):
+        p = np.array([x[0] for x in xs]); y = np.array([x[1] for x in xs]); out = []
+        for lo in np.arange(0, 1, 0.1):
+            k = (p >= lo) & (p < lo + 0.1 + (1e-9 if lo >= 0.9 else 0))
+            if k.any(): out.append([round(float(lo), 1), round(float(p[k].mean()), 3), round(float(y[k].mean()), 3), int(k.sum())])
+        return out
+    reliability = {'model_all': rel([(predict(r), r['y']) for r in test])}
 
     # market comparison
     from verify_settlement import event_date
@@ -114,6 +121,7 @@ def main():
             if 0.02 < price < 0.98 and ev_ - fee(price) >= MIN_EDGE:
                 win = (side == 'yes') == (y == 1)
                 trades.append((1 - price if win else -price) - fee(price)); held.add(m['ticker']); break
+    reliability['model_quoted'] = rel(list(zip(pm, ys))); reliability['market_quoted'] = rel(list(zip(pk, ys)))
     pm, pk, ys = np.array(pm), np.array(pk), np.array(ys)
     tr = np.array(trades)
     mres = {'n': len(pm), 'model': (float(np.mean((pm - ys) ** 2)),), 'market': (float(np.mean((pk - ys) ** 2)),),
@@ -128,6 +136,7 @@ def main():
                  {'name': 'Climatology', 'n': len(test), 'brier': res['climatology'][0], 'logloss': res['climatology'][1]},
                  {'name': 'Model, where quoted', 'n': mres['n'], 'brier': mres['model'][0]},
                  {'name': 'Market mid, same moments', 'n': mres['n'], 'brier': mres['market'][0]}],
+        'reliability': reliability,
         'pnl': f"Simulated: {mres['trades']} trades, P&L ${mres['pnl']:.2f} on 1-contract positions, win rate {None if mres['win_rate'] is None else round(mres['win_rate'] * 100)}%.",
     }
     json.dump(summ, open(SUMMARY, 'w'), indent=1)
