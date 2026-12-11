@@ -20,7 +20,11 @@ Fair-price tool for Kalshi weather markets (Cloudflare Worker + D1 + R2 + one Du
   Backtests may use only inputs whose arrival time is before the prediction time.
 - Climate days (CLI) are local standard time all year (`src/lib/time.ts`).
 - Kalshi keys are shared with other apps: keep REST under ~1 req/s on average (`kalshiGet` paces calls).
-- RFQ messages arrive at tens per second: D1 gets per-market aggregates only; every message is in R2.
+- Scope is `src/config/tracked.ts` (7 traded series + RFQ rain point markets, 39 CLI stations, 4 index cities).
+  Don't add series or inputs without a reason tied to those markets.
+- D1 budget: under 10M rows written a month (~14k/hour). Streams (quotes, trades, order books, RFQs, index
+  station readings) go to R2 only; live quotes come from the stream DO's memory. Write D1 rows only on change.
+  Check `d1AnalyticsAdaptiveGroups.rowsWritten` after any change that adds writes.
 - D1 has a 100 bound-parameter limit per statement: chunk `IN (...)` lists (see `archiveNew`).
 - Requests to NWS/AWC/weather.com send the generic `USER_AGENT` var, never personal details.
 - Tomorrow.io free key: max 25 calls/hour, enforce in code if used.

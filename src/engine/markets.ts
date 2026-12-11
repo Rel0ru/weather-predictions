@@ -37,20 +37,14 @@ export async function openEvents(env: Env, seriesLike: string[], now: number): P
   return out;
 }
 
-export async function latestQuotes(env: Env, tickers: string[], now: number): Promise<Map<string, Quote>> {
+/** Latest top of book per market, held in memory by the stream Durable Object (not stored in D1). */
+export async function latestQuotes(env: Env, tickers: string[], _now: number): Promise<Map<string, Quote>> {
   const out = new Map<string, Quote>();
-  for (let i = 0; i < tickers.length; i += 90) {
-    const part = tickers.slice(i, i + 90);
-    const ph = part.map(() => "?").join(",");
-    const r = await env.DB.prepare(
-      `SELECT q.ticker, q.yes_bid, q.yes_ask, q.ts_ms FROM quotes q
-       JOIN (SELECT ticker, MAX(ts_ms) AS mt FROM quotes WHERE ticker IN (${ph}) AND ts_ms <= ? GROUP BY ticker) x
-       ON q.ticker = x.ticker AND q.ts_ms = x.mt`,
-    )
-      .bind(...part, now)
-      .all<{ ticker: string; yes_bid: number | null; yes_ask: number | null; ts_ms: number }>();
-    for (const q of r.results) out.set(q.ticker, { yes_bid: q.yes_bid, yes_ask: q.yes_ask, ts_ms: q.ts_ms });
-  }
+  if (!tickers.length) return out;
+  const stub = env.KALSHI_STREAM.get(env.KALSHI_STREAM.idFromName("main"));
+  const r = await stub.fetch("https://do/quotes", { method: "POST", body: JSON.stringify(tickers) });
+  const j = (await r.json()) as Record<string, { yes_bid: number | null; yes_ask: number | null; ts: number }>;
+  for (const [t, q] of Object.entries(j)) out.set(t, { yes_bid: q.yes_bid, yes_ask: q.yes_ask, ts_ms: q.ts });
   return out;
 }
 

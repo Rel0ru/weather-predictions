@@ -1,23 +1,22 @@
 import { INDEX_MEMBERS, TWC_DOMESTIC, TWC_INTERNATIONAL } from "./stations.gen";
+import { CLI_STATIONS } from "./tracked";
 
 export { INDEX_MEMBERS, TWC_DOMESTIC, TWC_INTERNATIONAL };
 
-// Stations named in wind-series rules that are not otherwise in the lists.
-const EXTRA = ["KNYC", "KDTW", "KYIP", "KPTK", "KDET"];
-
-/** Every station whose METARs we record: settlement stations, index members, upwind/nearby context. */
-export function metarStations(): string[] {
-  const s = new Set<string>();
-  for (const [icao] of TWC_DOMESTIC) s.add(icao);
-  for (const [icao] of TWC_INTERNATIONAL) s.add(icao);
-  for (const list of Object.values(INDEX_MEMBERS)) for (const id of list) s.add(id.replace(/1M$/, ""));
-  for (const e of EXTRA) s.add(e);
-  return [...s].sort();
+/** ICAO ids of the CLI stations the tracked series settle on. */
+export function keptIcaos(): string[] {
+  const set = new Set<string>(CLI_STATIONS);
+  return TWC_DOMESTIC.filter((d) => set.has(d[1])).map((d) => d[0]);
 }
 
-/** Stations whose NBM text blocks we extract (US only; NBM covers North America). */
+/** Stations whose METARs we record: the tracked series' settlement stations only. */
+export function metarStations(): string[] {
+  return keptIcaos().sort();
+}
+
+/** Stations whose NBM text blocks we extract. */
 export function nbmStations(): string[] {
-  return metarStations().filter((s) => /^[KP]/.test(s));
+  return keptIcaos().sort();
 }
 
 export function domesticByCli(cli: string) {

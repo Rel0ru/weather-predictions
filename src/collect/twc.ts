@@ -2,6 +2,7 @@
 // Kalshi weather series. We record every distinct version of every station-day and its report history.
 import { archiveNew, runBatches } from "../lib/raw";
 import { addDays, localDate } from "../lib/time";
+import { keptIcaos } from "../config/stations";
 
 const BASE = "https://weather.com/kalshi/api";
 
@@ -33,7 +34,8 @@ export async function collectTwc(env: Env, opts: { deep?: boolean } = {}): Promi
   for (const date of dates) {
     // Domestic (NWS CLI relayed by TWC)
     const prim = await getJson(env, `/climate/primary?date=${date}`);
-    const items = (prim.results ?? []).map((r: any) => {
+    const keep = new Set(keptIcaos());
+    const items = (prim.results ?? []).filter((r: any) => keep.has(r.station?.icao)).map((r: any) => {
       const { fetchedAt, ...rest } = r;
       return { key: `twc:primary:${r.station.icao}:${date}`, body: rest, url: `/climate/primary?date=${date}`, published_ms: r.lastUpdated ? Date.parse(r.lastUpdated) : null };
     });
@@ -67,26 +69,8 @@ export async function collectTwc(env: Env, opts: { deep?: boolean } = {}): Promi
       );
       if (r.data) changed.push({ icao: r.station.icao, date });
     }
-    // International (TWC METAR-derived daily max/min in °C)
-    const intl = await getJson(env, `/climate/international?date=${date}`);
-    const iitems = (intl.results ?? []).map((r: any) => {
-      const { fetchedAt, ...rest } = r;
-      return { key: `twc:intl:${r.icao}:${date}`, body: rest, url: `/climate/international?date=${date}` };
-    });
-    const ifresh = await archiveNew(env, "twc", iitems, now);
-    for (const f of ifresh) {
-      const r = f.body as any;
-      const pr = num(r.precip);
-      stmts.push(
-        env.DB.prepare(
-          `INSERT OR IGNORE INTO twc_daily (icao, date, scope, sha256, status, max_t, min_t, precip, precip_trace, snow, snow_trace, last_updated_ms, body, first_seen_ms)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        ).bind(r.icao, date, "international", f.sha256, r.status ?? null, num(r.maxTemp).value, num(r.minTemp).value, pr.value, pr.trace, null, 0, null, JSON.stringify(r), now),
-      );
-    }
     await runBatches(env, stmts);
     stats[`primary_${date}`] = fresh.length;
-    stats[`intl_${date}`] = ifresh.length;
   }
 
   // Report history (preliminary/official timeline with issue and receipt times) for station-days that changed.
@@ -100,21 +84,4 @@ export async function collectTwc(env: Env, opts: { deep?: boolean } = {}): Promi
   }
   stats.history = hist;
   return stats;
-}
-
-/** Weekly average temperature tables (KXAVGT* weekly series). */
-export async function collectTwcWeekly(env: Env): Promise<unknown> {
-  const now = Date.now();
-  const today = localDate(now, "America/New_York");
-  const dow = new Date(today + "T12:00:00Z").getUTCDay(); // 0=Sun
-  const monday = addDays(today, -((dow + 6) % 7));
-  const out: Record<string, number> = {};
-  for (const ws of [monday, addDays(monday, -7)]) {
-    for (const scope of ["primary", "international"]) {
-      const j = await getJson(env, `/metar?${scope}=true&weekStart=${ws}`);
-      const f = await archiveNew(env, "twc", [{ key: `twc:weekly:${scope}:${ws}`, body: j, url: `/metar?${scope}=true` }], now);
-      out[`${scope}_${ws}`] = f.length;
-    }
-  }
-  return out;
 }

@@ -31,20 +31,30 @@ It is not a weather app: every number is aimed at the official value named in a 
 Kalshi's prices are better than models built on public NBM guidance plus hourly METARs, so nothing trades
 live. Paper trading continues so live evidence accumulates.
 
+## Scope
+
+Tracked series (`src/config/tracked.ts`), chosen by trading activity (79% of weather contracts traded over
+24 h, 15% of quote rows): **KXRAIN**, the four hourly temperature series **KXTEMPNYCHS, KXTEMPMIAH,
+KXTEMPLAXHS, KXTEMPCHIHS**, and Houston's daily **KXHIGHTHOU / KXLOWTHOU**. Weather point markets
+(**KXRFQRAIN, KXRFQRAINHOURS**) are recorded from the RFQ channel. Inputs are limited to what these use:
+the 39 CLI stations named by KXRAIN (Houston/Hobby among them) and the four weather-index cities.
+
 ## Architecture
 
 - **Cloudflare Worker** (`src/`), cron every minute:
-  - `collect/weatherIndex.ts` – Kalshi weather index, all 13 cities, per-minute values with per-station readings.
-  - `collect/metar.ts` – METAR/SPECI for every settlement station, index member and context station.
-  - `collect/twc.ts` – weather.com/kalshi climate portal: every version of every station-day plus report history.
-  - `collect/cli.ts` – NWS CLI products from api.weather.gov.
-  - `collect/nbm.ts` – National Blend of Models text guidance (NBH, NBS, NBP percentiles, NBE, NBX) for our stations.
-  - `collect/kalshi.ts` – weather series, open markets, settlement results.
-- **Durable Object** `KalshiStream` – one authenticated WebSocket: ticker, trades, order-book deltas,
-  lifecycle (settlement) events and the RFQ communications channel for weather markets.
-- **Storage** – every input is stored as first published with the time it arrived:
-  raw payloads in R2 (`raw/<source>/YYYY/MM/DD/…jsonl.gz`), indexed in D1 (`raw_items`, `raw_latest`);
-  parsed tables in D1 for querying. NBM keeps the station blocks we use plus S3 key, ETag and LastModified.
+  - `collect/weatherIndex.ts` – Kalshi weather index for nyc, miami, la-coastal, chicago (values and per-station readings).
+  - `collect/metar.ts`, `collect/hfMetar.ts` – hourly METAR/SPECI and 5-minute METARs for the 39 CLI stations.
+  - `collect/twc.ts` – weather.com/kalshi daily climate table for those stations, every version, plus report history.
+  - `collect/cli.ts` – NWS CLI products for those stations.
+  - `collect/nbm.ts` – NBM text guidance (NBH, NBS, NBP) for those stations.
+  - `collect/kalshi.ts` – tracked series, their open markets and settlement results.
+- **Durable Object** `KalshiStream` – one authenticated WebSocket: ticker, trades and order-book deltas for the
+  tracked markets, lifecycle events, and RFQ messages for weather point markets. It holds the live top of book
+  in memory for the models.
+- **Storage** – R2 is the archive: every input and every WebSocket message as first seen, with its arrival time
+  (`raw/<source>/YYYY/MM/DD/…jsonl.gz`; streams under `raw/kalshi-ws/` and `raw/kalshi-rfq/`).
+  D1 holds only what the live engine queries: index values, METARs, CLI/TWC values, NBM file index, market
+  definitions, predictions and paper orders. Budget: under 10M D1 rows written a month.
 
 ## Using it
 

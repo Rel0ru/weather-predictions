@@ -130,7 +130,15 @@ def main():
         cost = np.array([t[3] for t in trades]) if trades else np.zeros(0)
         by_lead = collections.defaultdict(list)
         for t in trades: by_lead[int(t[7] // 6) * 6].append(t[6])
+        def rel(p, y):
+            out = []
+            for lo in np.arange(0, 1, 0.1):
+                k = (p >= lo) & (p < lo + 0.1 + (1e-9 if lo >= 0.9 else 0))
+                if k.any(): out.append([round(float(lo), 1), round(float(p[k].mean()), 3), round(float(y[k].mean()), 3), int(k.sum())])
+            return out
+        stats_rel = {'model_all': rel(am[:, 0], am[:, 1]), 'model_quoted': rel(pm, ym), 'market_quoted': rel(pk, ym)}
         stats[kind] = {
+            'reliability': stats_rel,
             'n_all': len(am), 'model_all': (brier(am[:, 0], am[:, 1]), ll(am[:, 0], am[:, 1])),
             'n_quoted': len(pm), 'model_quoted': (brier(pm, ym), ll(pm, ym)), 'market_quoted': (brier(pk, ym), ll(pk, ym)),
             'trades': len(trades), 'pnl': float(pnl.sum()), 'staked': float(cost.sum()),
@@ -147,6 +155,7 @@ def main():
                 {'name': 'Model, where quoted', 'n': st['n_quoted'], 'brier': st['model_quoted'][0], 'logloss': st['model_quoted'][1]},
                 {'name': 'Market mid, same moments', 'n': st['n_quoted'], 'brier': st['market_quoted'][0], 'logloss': st['market_quoted'][1]},
             ],
+            'reliability': st['reliability'],
             'pnl': f"Simulated: {st['trades']} trades, P&L ${st['pnl']:.2f} per 1-contract positions (staked ${st['staked']:.2f}), win rate {st['win_rate'] if st['win_rate'] is None else round(st['win_rate'] * 100)}%. By hours to day end: {st['pnl_by_lead_h']}",
         }
     summ = json.load(open(SUMMARY)) if os.path.exists(SUMMARY) else {}

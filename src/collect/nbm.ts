@@ -5,7 +5,8 @@ import { nbmStations } from "../config/stations";
 import { gzip } from "../lib/raw";
 
 const BUCKET = "https://noaa-nbm-grib2-pds.s3.amazonaws.com";
-export const NBM_PRODUCTS = ["nbh", "nbs", "nbp", "nbe", "nbx"] as const;
+import { NBM_PRODUCTS } from "../config/tracked";
+export { NBM_PRODUCTS };
 
 interface S3Obj {
   key: string;
@@ -89,7 +90,7 @@ export async function collectNbm(env: Env, maxFiles = 3): Promise<unknown> {
     for (const row of r.results) done.add(`${row.product}:${row.cycle_ms}`);
   }
   // Newest cycles first; hourly guidance before the rest.
-  const order = ["nbh", "nbs", "nbp", "nbe", "nbx"];
+  const order: string[] = [...NBM_PRODUCTS];
   const todo = cands
     .filter((x) => !done.has(`${x.c.product}:${x.c.cycleMs}`))
     .sort((a, b) => b.c.cycleMs - a.c.cycleMs || order.indexOf(a.c.product) - order.indexOf(b.c.product))

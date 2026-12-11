@@ -13,18 +13,17 @@ interface Scored {
 export async function performance(env: Env, url: URL): Promise<string> {
   const days = Math.min(60, Number(url.searchParams.get("days")) || 14);
   const since = Date.now() - days * 86400_000;
+  // Predictions whose markets have settled. Rain rows key on the market ticker, so join on strike tickers.
   const r = await env.DB.prepare(
-    `SELECT p.model, p.strikes, p.event_ticker FROM predictions p
-     WHERE p.ts_ms >= ? AND EXISTS (SELECT 1 FROM markets m WHERE m.event_ticker = p.event_ticker AND m.result IN ('yes','no'))
-     ORDER BY p.ts_ms DESC LIMIT 4000`,
+    `SELECT model, strikes, event_ticker FROM predictions WHERE ts_ms >= ? AND ts_ms <= ? ORDER BY ts_ms DESC LIMIT 6000`,
   )
-    .bind(since)
+    .bind(since, Date.now() - 30 * 60_000)
     .all<{ model: string; strikes: string; event_ticker: string }>();
-  const evs = [...new Set(r.results.map((x) => x.event_ticker))];
+  const tickers = [...new Set(r.results.flatMap((x) => (JSON.parse(x.strikes) as Array<{ t: string }>).map((s) => s.t)))];
   const results = new Map<string, string>();
-  for (let i = 0; i < evs.length; i += 90) {
-    const part = evs.slice(i, i + 90);
-    const q = await env.DB.prepare(`SELECT ticker, result FROM markets WHERE event_ticker IN (${part.map(() => "?").join(",")}) AND result IN ('yes','no')`)
+  for (let i = 0; i < tickers.length; i += 90) {
+    const part = tickers.slice(i, i + 90);
+    const q = await env.DB.prepare(`SELECT ticker, result FROM markets WHERE ticker IN (${part.map(() => "?").join(",")}) AND result IN ('yes','no')`)
       .bind(...part)
       .all<{ ticker: string; result: string }>();
     for (const m of q.results) results.set(m.ticker, m.result);
@@ -72,11 +71,26 @@ export async function performance(env: Env, url: URL): Promise<string> {
           ([k, v]) =>
             `<div class="card"><h3>Backtest: ${esc(k)}</h3><div class="meta">${esc(v.note ?? "")}</div><table><tr><th></th><th>n</th><th>Brier</th><th>Log loss</th></tr>${(v.rows as any[])
               .map((x) => `<tr><td>${esc(x.name)}</td><td>${x.n}</td><td>${x.brier?.toFixed?.(4) ?? "–"}</td><td>${x.logloss?.toFixed?.(3) ?? "–"}</td></tr>`)
-              .join("")}</table>${v.pnl ? `<div class="meta">${esc(v.pnl)}</div>` : ""}</div>`,
+              .join("")}</table>${v.pnl ? `<div class="meta">${esc(v.pnl)}</div>` : ""}${reliabilityTable(v.reliability)}</div>`,
         )
         .join("")
     : "";
   return `<p class="meta">Live: predictions recorded by this tool, scored once Kalshi settles. Backtests: out-of-sample, inputs restricted to what had arrived at each decision time. <a href="?days=7">7d</a> · <a href="?days=14">14d</a> · <a href="?days=30">30d</a></p>
 ${live || '<div class="card">No settled markets with recorded predictions yet: live scores appear after the first events settle.</div>'}
 ${btHtml}`;
+}
+
+/** Out-of-sample reliability: for each probability bin, the average forecast and how often it happened. */
+function reliabilityTable(rel: Record<string, Array<[number, number, number, number]>> | undefined): string {
+  if (!rel) return "";
+  const cols = Object.keys(rel);
+  const names: Record<string, string> = { model_all: "Model (all)", model_quoted: "Model (quoted)", market_quoted: "Market (quoted)" };
+  const bins = [...new Set(cols.flatMap((c) => rel[c].map((b) => b[0])))].sort((a, b) => a - b);
+  const cell = (c: string, lo: number) => {
+    const b = rel[c].find((x) => x[0] === lo);
+    return b ? `${Math.round(b[1] * 100)}→${Math.round(b[2] * 100)}% <span class="mut">(${b[3]})</span>` : "–";
+  };
+  return `<h3 style="margin-top:10px">Calibration (forecast → happened)</h3><div class="scroll"><table><tr><th>Bin</th>${cols.map((c) => `<th>${names[c] ?? c}</th>`).join("")}</tr>${bins
+    .map((lo) => `<tr><td>${Math.round(lo * 100)}–${Math.round(lo * 100) + 10}%</td>${cols.map((c) => `<td>${cell(c, lo)}</td>`).join("")}</tr>`)
+    .join("")}</table></div>`;
 }

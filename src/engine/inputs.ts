@@ -39,16 +39,19 @@ export async function latestNbm(env: Env, product: string, now: number): Promise
   };
 }
 
-/** METAR temperatures and 6-h extremes for a station between [from, now), as first seen before now. */
+/** METAR temperatures and 6-h extremes for a station between [from, now), as first seen before now.
+ * Matches the training data: routine/special METARs only (no 5-minute HF rows) and only T-group (tenths)
+ * temperatures, since the model's gap table treats the observed max as a lower bound of the CLI value. */
 export async function metarObs(env: Env, icao: string, fromMs: number, now: number): Promise<ObsInput> {
   const r = await env.DB.prepare(
-    "SELECT obs_ms, temp_c, max6_c, min6_c FROM metar WHERE icao=? AND obs_ms >= ? AND obs_ms < ? AND first_seen_ms <= ? ORDER BY obs_ms",
+    `SELECT obs_ms, temp_c, max6_c, min6_c, raw FROM metar WHERE icao=? AND obs_ms >= ? AND obs_ms < ? AND first_seen_ms <= ?
+     AND COALESCE(metar_type, '') <> 'HF' ORDER BY obs_ms`,
   )
     .bind(icao, fromMs, now, now)
-    .all<{ obs_ms: number; temp_c: number | null; max6_c: number | null; min6_c: number | null }>();
+    .all<{ obs_ms: number; temp_c: number | null; max6_c: number | null; min6_c: number | null; raw: string }>();
   const out: ObsInput = { tgroup: [], max6: [], min6: [] };
   for (const m of r.results) {
-    if (m.temp_c !== null) out.tgroup.push([m.obs_ms, m.temp_c]);
+    if (m.temp_c !== null && /\sT[01]\d{3}[01]\d{3}\b/.test(m.raw)) out.tgroup.push([m.obs_ms, m.temp_c]);
     if (m.max6_c !== null) out.max6.push([m.obs_ms, m.max6_c]);
     if (m.min6_c !== null) out.min6.push([m.obs_ms, m.min6_c]);
   }

@@ -47,11 +47,12 @@ export async function setState(
     .run();
 }
 
-/** Runs a collector, recording success/failure; never throws. */
-export async function runCollector(env: Env, name: string, fn: () => Promise<unknown>): Promise<void> {
+/** Runs a collector, recording success/failure; never throws. Successes are recorded only when `persist`
+ *  (D1 row writes are metered; per-minute collectors persist every 5 minutes); failures always are. */
+export async function runCollector(env: Env, name: string, fn: () => Promise<unknown>, persist = true): Promise<void> {
   try {
     const stats = await fn();
-    await setState(env, name, { ok: true, error: null, stats });
+    if (persist) await setState(env, name, { ok: true, error: null, stats });
   } catch (e) {
     const msg = e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e);
     console.error(`collector ${name} failed`, msg);

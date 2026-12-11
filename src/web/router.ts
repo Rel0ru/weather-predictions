@@ -23,7 +23,7 @@ export async function health(env: Env) {
   const stub = env.KALSHI_STREAM.get(env.KALSHI_STREAM.idFromName("main"));
   const stream = await stub.fetch("https://do/status").then((r) => r.json()).catch((e) => ({ error: String(e) }));
   const counts: Record<string, number> = {};
-  for (const t of ["index_points", "metar", "twc_daily", "cli_products", "nbm_files", "markets", "quotes", "trades", "rfq_markets", "predictions", "paper_orders", "raw_items", "raw_bundles"]) {
+  for (const t of ["index_points", "metar", "twc_daily", "cli_products", "nbm_files", "markets", "predictions", "paper_orders", "raw_latest"]) {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first<{ n: number }>();
     counts[t] = r?.n ?? 0;
   }
@@ -46,7 +46,7 @@ export async function handleHttp(req: Request, env: Env, ctx: ExecutionContext):
       return json({ started: true }, 202, extra);
     case "/api/debug/predict": {
       const now = Date.now();
-      const ev = await openEvents(env, ["KXTEMPNYCHS", "KXHIGH%", "KXLOW%"], now);
+      const ev = await openEvents(env, ["KXTEMPNYCHS", "KXHIGHTHOU", "KXLOWTHOU", "KXRAIN"], now);
       const res = await runPredictions(env, now, { temp: url.searchParams.get("temp") === "1", hourly: true });
       return json({ open_events: [...ev.keys()].slice(0, 20), n_open: ev.size, events: res.events, stored: res.stored, hourlySkips }, 200, extra);
     }
@@ -92,8 +92,8 @@ interface LatestRow {
 
 const FAMILIES: Array<[string, string, (s: string) => boolean]> = [
   ["all", "All", () => true],
-  ["high", "Daily high", (s) => s.startsWith("KXHIGH")],
-  ["low", "Daily low", (s) => s.startsWith("KXLOW")],
+  ["high", "Houston high", (s) => s === "KXHIGHTHOU"],
+  ["low", "Houston low", (s) => s === "KXLOWTHOU"],
   ["hourly", "Hourly", (s) => s.startsWith("KXTEMP")],
   ["rain", "Rain", (s) => s.startsWith("KXRAIN")],
   ["edge", "Edge ≥ 5¢", () => true],

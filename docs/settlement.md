@@ -39,7 +39,10 @@ reads 0–2 °F low; the model treats that gap explicitly.
 
 ## International daily high / low (°C)
 
-Settle on TWC's METAR-derived daily max/min. Pending: the historical market download is still running.
+Rules name TWC's METAR-derived daily max/min (weather.com/kalshi international table, which we record).
+**Not verifiable yet:** none of the 65 international series has a settled market in Kalshi's live or archived
+data (checked 2026-12-11), so there is no history to compare against. The recorder stores every version of
+the TWC international table and the station METARs, so the check can run once markets settle.
 
 ## Hourly temperature (KXTEMPNYCHS, KXTEMPCHIHS, KXTEMPLAXHS, KXTEMPMIAH)
 
@@ -85,7 +88,15 @@ whose threshold was crossed determined early with the month-to-date total at tha
 
 ## Monthly snowfall (KX*SNOWM)
 
-Pending: no settled snow markets in the live data set; the historical download (last winter) is running.
+Rules name the CLI station in `rules_secondary` (e.g. CLIORD for Chicago, CLINYC Central Park). Checked on
+last winter's archived markets (`/historical/markets`):
+
+| Check | Result |
+| --- | --- |
+| Kalshi value vs sum of daily CLI snowfall (trace = 0) | 24 of 25 events; the exception (Denver Dec 2025: 6.6 vs 4.3) matches the CLI month-to-date figure, so the daily archive we summed is missing days |
+| Events with no published value: results vs CLI month total | 15 of 15 consistent |
+
+Jackson, WY (KXJACWSNOWM) uses the NWS NOWData portal rather than a CLI station and is not checked.
 
 ## Weather point markets (KXRFQRAIN, KXRFQRAINHOURS)
 

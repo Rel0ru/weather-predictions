@@ -3,17 +3,28 @@
 import { runBatches } from "../lib/raw";
 import type { StrikeRow } from "../engine/predict";
 import { checkOrder, Exposure, getRisk, takerFee } from "./risk";
+import { latestQuotes } from "../engine/markets";
 
 export async function exposure(env: Env, now: number): Promise<Exposure> {
   const open = await env.DB.prepare(
-    "SELECT event_ticker, SUM(price*count + fee) AS cost FROM paper_orders WHERE status='filled' AND result IS NULL GROUP BY event_ticker",
-  ).all<{ event_ticker: string; cost: number }>();
-  const byEvent = new Map(open.results.map((r) => [r.event_ticker, r.cost]));
+    "SELECT ticker, event_ticker, side, price, count, fee FROM paper_orders WHERE status='filled' AND result IS NULL",
+  ).all<{ ticker: string; event_ticker: string; side: string; price: number; count: number; fee: number }>();
+  const byEvent = new Map<string, number>();
+  for (const o of open.results) byEvent.set(o.event_ticker, (byEvent.get(o.event_ticker) ?? 0) + o.price * o.count + o.fee);
   const dayStart = now - (now % 86400_000);
-  const pnl = await env.DB.prepare("SELECT COALESCE(SUM(pnl),0) AS p FROM paper_orders WHERE status='filled' AND result IS NOT NULL AND ts_ms >= ?")
+  // realized: positions that settled today (whenever they were opened)
+  const realized = await env.DB.prepare("SELECT COALESCE(SUM(pnl),0) AS p FROM paper_orders WHERE status='filled' AND settled_ms >= ?")
     .bind(dayStart)
     .first<{ p: number }>();
-  return { total: [...byEvent.values()].reduce((a, b) => a + b, 0), byEvent, dailyPnl: pnl?.p ?? 0 };
+  // unrealized: open positions marked at what they could be sold for now (YES at the bid, NO at 1 - ask)
+  const quotes = await latestQuotes(env, [...new Set(open.results.map((o) => o.ticker))], now);
+  let unrealized = 0;
+  for (const o of open.results) {
+    const q = quotes.get(o.ticker);
+    const mark = o.side === "yes" ? (q?.yes_bid ?? 0) : q?.yes_ask !== null && q?.yes_ask !== undefined ? 1 - q.yes_ask : 0;
+    unrealized += (mark - o.price) * o.count - o.fee;
+  }
+  return { total: [...byEvent.values()].reduce((a, b) => a + b, 0), byEvent, dailyPnl: (realized?.p ?? 0) + unrealized };
 }
 
 export async function paperTrade(
@@ -25,6 +36,11 @@ export async function paperTrade(
   const exp = await exposure(env, now);
   const held = await env.DB.prepare("SELECT DISTINCT ticker FROM paper_orders WHERE status='filled' AND result IS NULL").all<{ ticker: string }>();
   const holding = new Set(held.results.map((r) => r.ticker));
+  // Log a blocked opportunity at most once per market per hour, so the order log stays readable.
+  const recentRej = await env.DB.prepare("SELECT DISTINCT ticker FROM paper_orders WHERE status='rejected' AND ts_ms > ?")
+    .bind(now - 3600_000)
+    .all<{ ticker: string }>();
+  const rejected = new Set(recentRej.results.map((r) => r.ticker));
   const stmts: D1PreparedStatement[] = [];
   let orders = 0,
     blocked = 0;
@@ -42,6 +58,11 @@ export async function paperTrade(
         if (edge < risk.min_edge) continue;
         const intent = { ticker: s.t, event_ticker: ev.event_ticker, side: c.side, price: c.price, count, model_p: s.p, quote_ts: s.qts ?? 0 };
         const why = checkOrder(intent, risk, exp, now);
+        if (why && rejected.has(s.t)) {
+          blocked++;
+          break;
+        }
+        if (why) rejected.add(s.t);
         stmts.push(
           env.DB.prepare(
             "INSERT INTO paper_orders (ts_ms, ticker, event_ticker, side, price, count, fee, model_p, edge, status, reason) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -73,7 +94,7 @@ export async function settlePaper(env: Env): Promise<number> {
   const stmts = r.results.map((o) => {
     const win = o.side === o.result;
     const pnl = (win ? (1 - o.price) * o.count : -o.price * o.count) - o.fee;
-    return env.DB.prepare("UPDATE paper_orders SET result=?, pnl=? WHERE id=?").bind(o.result, +pnl.toFixed(4), o.id);
+    return env.DB.prepare("UPDATE paper_orders SET result=?, pnl=?, settled_ms=? WHERE id=?").bind(o.result, +pnl.toFixed(4), Date.now(), o.id);
   });
   await runBatches(env, stmts);
   return stmts.length;
