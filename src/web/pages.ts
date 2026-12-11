@@ -17,7 +17,7 @@ main{padding:12px 16px 40px;max-width:1100px;margin:0 auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left;white-space:normal}th{font-weight:500;color:var(--mut);font-size:12.5px}
 .pos{color:var(--pos);font-weight:600}.neg{color:var(--neg);font-weight:600}.mut{color:var(--mut)}
-.bars{display:flex;align-items:flex-end;gap:1px;height:42px;margin:8px 0 2px}.bars div{flex:1;background:var(--bar);min-width:2px;border-radius:1px 1px 0 0}.bars div.hi{background:var(--barhi)}
+.bars{display:flex;align-items:flex-end;gap:1px;height:42px;margin:8px 0 2px}.bars div{flex:1;background:var(--bar);min-width:0;border-radius:1px 1px 0 0}.bars div.hi{background:var(--barhi)}
 .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
 .scroll{overflow-x:auto}.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 .kpi div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}.kpi b{display:block;font-size:20px}.kpi span{color:var(--mut);font-size:12.5px}
@@ -49,16 +49,25 @@ export function ago(ms: number, now = Date.now()) {
 }
 
 export function distBars(dist: { v0: number; step: number; p: number[] }, unit: string): string {
-  const max = Math.max(...dist.p, 1e-9);
-  let i0 = dist.p.findIndex((p) => p > max * 0.01);
-  let i1 = dist.p.length - 1 - [...dist.p].reverse().findIndex((p) => p > max * 0.01);
+  const max0 = Math.max(...dist.p, 1e-9);
+  let i0 = dist.p.findIndex((p) => p > max0 * 0.01);
+  let i1 = dist.p.length - 1 - [...dist.p].reverse().findIndex((p) => p > max0 * 0.01);
   if (i0 < 0) i0 = 0;
   if (i1 < i0) i1 = dist.p.length - 1;
-  const peak = dist.p.indexOf(max);
-  const bars = dist.p
-    .slice(i0, i1 + 1)
-    .map((p, j) => `<div class="${i0 + j === peak ? "hi" : ""}" style="height:${Math.max(2, Math.round((p / max) * 42))}px" title="${(dist.v0 + (i0 + j) * dist.step).toFixed(dist.step < 1 ? 2 : 0)}${unit}: ${(p * 100).toFixed(1)}%"></div>`)
+  // aggregate into at most 48 bars so fine-grained (0.01 F) distributions fit on a phone
+  const n = i1 - i0 + 1;
+  const per = Math.max(1, Math.ceil(n / 48));
+  const bins: Array<{ p: number; from: number; to: number }> = [];
+  for (let i = i0; i <= i1; i += per) {
+    let p = 0;
+    for (let j = i; j < Math.min(i + per, i1 + 1); j++) p += dist.p[j];
+    bins.push({ p, from: dist.v0 + i * dist.step, to: dist.v0 + Math.min(i + per - 1, i1) * dist.step });
+  }
+  const max = Math.max(...bins.map((b) => b.p), 1e-9);
+  const dec = dist.step < 1 ? 2 : 0;
+  const bars = bins
+    .map((b) => `<div class="${b.p === max ? "hi" : ""}" style="height:${Math.max(2, Math.round((b.p / max) * 42))}px" title="${b.from.toFixed(dec)}${per > 1 ? "–" + b.to.toFixed(dec) : ""}${unit}: ${(b.p * 100).toFixed(1)}%"></div>`)
     .join("");
-  const fmt = (i: number) => (dist.v0 + i * dist.step).toFixed(dist.step < 1 ? 1 : 0);
-  return `<div class="bars">${bars}</div><div class="axis"><span>${fmt(i0)}${unit}</span><span>${fmt(i1)}${unit}</span></div>`;
+  const fmt = (v: number) => v.toFixed(dist.step < 1 ? 1 : 0);
+  return `<div class="bars">${bars}</div><div class="axis"><span>${fmt(bins[0].from)}${unit}</span><span>${fmt(bins[bins.length - 1].to)}${unit}</span></div>`;
 }
