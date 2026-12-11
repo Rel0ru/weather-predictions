@@ -5,6 +5,8 @@ import { collectNbm } from "./collect/nbm";
 import { collectTwc, collectTwcWeekly } from "./collect/twc";
 import { collectIndexCalibrations, collectWeatherIndex } from "./collect/weatherIndex";
 import { runCollector } from "./lib/state";
+import { runPredictions } from "./engine/predict";
+import { paperTrade, settlePaper } from "./trading/paper";
 
 async function ensureStream(env: Env) {
   const stub = env.KALSHI_STREAM.get(env.KALSHI_STREAM.idFromName("main"));
@@ -36,4 +38,12 @@ export async function runSchedule(env: Env, when: number): Promise<void> {
     nbm(),
     runCollector(env, "stream", () => ensureStream(env)),
   ]);
+  // Models run after this minute's inputs are in: hourly every minute, daily every 5 minutes.
+  await runCollector(env, "predict", async () => {
+    const now = Date.now();
+    const res = await runPredictions(env, now, { temp: minute % 5 === 0, hourly: true });
+    const paper = await paperTrade(env, res.rows, now);
+    const settled = await settlePaper(env);
+    return { events: res.events, stored: res.stored, paper, settled };
+  });
 }

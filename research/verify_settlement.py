@@ -74,8 +74,10 @@ def check_mapping(all_markets):
         by_ev = collections.defaultdict(list)
         for m in ms: by_ev[m['event_ticker']].append(m)
         for ev, group in by_ev.items():
-            v = event_value(group)
+            ev_v = event_value(group)
             for m in group:
+                own = num((m.get('expiration_value') or '').strip())
+                v = own if own is not None else ev_v
                 if v is None or m.get('result') not in ('yes', 'no'):
                     skip += 1; continue
                 r = implied_result(m, v)
@@ -203,3 +205,152 @@ if __name__ == '__main__':
         print()
     if 'intl' in fams:
         print(fmt_rows('International daily high/low (°C) vs TWC international table', check_intl(allm), ['events', 'twc_match', 'twc_diff', 'twc_missing']))
+
+
+# ---------------------------------------------------------------- daily rain, wind, monthly totals
+def station_of(rules):
+    m = re.search(r'CLI([A-Z0-9]{3})\b', rules or '')
+    if m: return m[1]
+    m = re.search(r'\((K[A-Z0-9]{3})\)', rules or '')
+    if m: return m[1][1:]
+    if 'Central Park' in (rules or ''): return 'NYC'
+    return None
+
+
+def precip_val(v):
+    if v in (None, 'M', ''): return None
+    if v in ('T', 'TRACE'): return 0.0
+    try: return float(v)
+    except ValueError: return None
+
+
+def check_rain(all_markets):
+    prim = twc_tables('primary')
+    twc_by = {}
+    for date, t in prim.items():
+        for r in t.get('results', []):
+            if r.get('data'): twc_by[(r['station']['cliId'], date)] = r['data']
+    cli = iem_cli()
+    rows = []
+    for s, ms in sorted(all_markets.items()):
+        if not (s == 'KXRAIN' or re.match(r'^KXRAIND[A-Z]+$', s)): continue
+        stats = collections.Counter(); ex = []
+        for m in ms:
+            st = station_of(m.get('rules_primary')); d = event_date(m['event_ticker'])
+            v = num((m.get('expiration_value') or '').strip())
+            if v is None and (m.get('expiration_value') or '').strip().lower() == 'no': v = 0.0
+            if not st or not d or v is None: stats['unparsed'] += 1; continue
+            stats['markets'] += 1
+            tw = twc_by.get((st, d))
+            if tw is not None:
+                tv = tw.get('precipitation')
+                tv = 0.0 if tv in ('T',) else num(tv)
+                if tv is None: stats['twc_missing'] += 1
+                elif abs(tv - v) < 1e-9: stats['twc_match'] += 1
+                else:
+                    stats['twc_diff'] += 1
+                    if len(ex) < 4: ex.append(f"{m['ticker']}: kalshi {v} twc {tw.get('precipitation')}")
+            c = cli.get('K' + st, {}).get(d)
+            if c:
+                cv = precip_val(c.get('precip'))
+                if cv is None: stats['cli_missing'] += 1
+                elif abs(cv - v) < 1e-9: stats['cli_match'] += 1
+                else:
+                    stats['cli_diff'] += 1
+                    if len(ex) < 4: ex.append(f"{m['ticker']}: kalshi {v} cli {c.get('precip')}")
+        if stats['markets']: rows.append((s, dict(stats), ex))
+    return rows
+
+
+def load_asos(icao):
+    import csv
+    p = f'{D}/asos/{icao}.csv'
+    if not os.path.exists(p): return []
+    out = []
+    for r in csv.DictReader(open(p)):
+        m = re.search(r'\s(\d{3}|VRB)(\d{2,3})(G\d{2,3})?KT\b', r['metar'])
+        if m: out.append((r['valid'], int(m[2])))
+    return out
+
+
+def check_wind(all_markets):
+    cli = iem_cli()
+    rows = []
+    for s, ms in sorted(all_markets.items()):
+        if not s.startswith('KXWINDSPEED'): continue
+        stats = collections.Counter(); ex = []
+        by_ev = collections.defaultdict(list)
+        for m in ms: by_ev[m['event_ticker']].append(m)
+        for ev, group in sorted(by_ev.items()):
+            r = group[0]['rules_primary']
+            st = re.search(r'\((K[A-Z0-9]{3})\)', r)[1]
+            rng = re.search(r'from ([A-Z][a-z]{2}) (\d+) to (?:([A-Z][a-z]{2}) )?(\d+), (\d{4})', r)
+            y = int(rng[5]); m1 = MONTHS[rng[1].upper()]; m2 = MONTHS[(rng[3] or rng[1]).upper()]
+            d1 = dt.date(y if m1 <= m2 else y - 1, m1, int(rng[2])); d2 = dt.date(y, m2, int(rng[4]))
+            v = event_value(group)
+            if v is None: continue
+            stats['events'] += 1
+            days = [(d1 + dt.timedelta(days=i)).isoformat() for i in range((d2 - d1).days + 1)]
+            cl = [cli.get(st, {}).get(d, {}).get('highest_wind_speed') for d in days]
+            clv = [x for x in cl if isinstance(x, (int, float))]
+            cmax = max(clv) if clv else None
+            # METAR sustained max, knots -> mph, over the LST days (approx: UTC-5..-8 ignored; whole UTC days)
+            obs = load_asos(st)
+            kts = [k for (t, k) in obs if days[0] <= t[:10] <= days[-1]]
+            mmax = round(max(kts) * 1.15078) if kts else None
+            if cmax is not None and cmax == v: stats['cli_match'] += 1
+            else: stats['cli_diff'] += 1
+            if mmax is not None and mmax == v: stats['metar_match'] += 1
+            else: stats['metar_diff'] += 1
+            ex.append(f'{ev}: kalshi {v} cli_max {cmax} ({len(clv)}/{len(days)} days) metar_max_mph {mmax}')
+        if stats['events']: rows.append((s, dict(stats), ex))
+    return rows
+
+
+def check_monthly(all_markets, kind):
+    cli = iem_cli()
+    rows = []
+    pat = r'^KXRAIN[A-Z]{3,4}M$' if kind == 'rain' else r'^KX[A-Z]{3,5}SNOWM$'
+    for s, ms in sorted(all_markets.items()):
+        if not re.match(pat, s): continue
+        stats = collections.Counter(); ex = []
+        by_ev = collections.defaultdict(list)
+        for m in ms: by_ev[m['event_ticker']].append(m)
+        for ev, group in sorted(by_ev.items()):
+            st = station_of(group[0]['rules_primary'])
+            mm = re.fullmatch(r'(\d{2})([A-Z]{3})', ev.split('-')[1])
+            v = event_value(group)
+            if not mm or v is None: stats['unparsed'] += 1; continue
+            y, mo = 2000 + int(mm[1]), MONTHS[mm[2]]
+            if not st:
+                stats['no_station'] += 1
+                if len(ex) < 2: ex.append(f"{ev}: station? {group[0]['rules_primary'][:90]}")
+                continue
+            days = {d: r for d, r in cli.get('K' + st, {}).items() if d.startswith(f'{y}-{mo:02d}')}
+            if not days: stats['no_cli'] += 1; continue
+            stats['events'] += 1
+            key = 'precip' if kind == 'rain' else 'snow'
+            tot = round(sum(precip_val(r.get(key)) or 0 for r in days.values()), 2)
+            last = days[max(days)]
+            mtd = precip_val(last.get(f'{key}_month'))
+            if abs(tot - v) < 1e-9: stats['sum_match'] += 1
+            else: stats['sum_diff'] += 1
+            if mtd is not None and abs(mtd - v) < 1e-9: stats['mtd_match'] += 1
+            else: stats['mtd_diff'] += 1
+            if (abs(tot - v) > 1e-9 or mtd is None or abs(mtd - v) > 1e-9) and len(ex) < 3:
+                ex.append(f'{ev}: kalshi {v} sum {tot} month-to-date {mtd} ({len(days)} days)')
+        if stats['events'] or stats['no_station']: rows.append((s, dict(stats), ex))
+    return rows
+
+
+if __name__ == '__main__':
+    fams = sys.argv[1:]
+    allm = load_markets()
+    if 'rain' in fams:
+        print(fmt_rows('Daily rain vs TWC portal and NWS CLI (trace = 0)', check_rain(allm), ['markets', 'twc_match', 'twc_diff', 'twc_missing', 'cli_match', 'cli_diff', 'cli_missing'])); print()
+    if 'wind' in fams:
+        print(fmt_rows('Weekly max sustained wind vs CLI highest wind speed and METAR', check_wind(allm), ['events', 'cli_match', 'cli_diff', 'metar_match', 'metar_diff'])); print()
+    if 'rainm' in fams:
+        print(fmt_rows('Monthly precipitation vs sum of daily CLI and CLI month-to-date', check_monthly(allm, 'rain'), ['events', 'sum_match', 'sum_diff', 'mtd_match', 'mtd_diff', 'no_station', 'no_cli'])); print()
+    if 'snowm' in fams:
+        print(fmt_rows('Monthly snowfall vs sum of daily CLI and CLI month-to-date', check_monthly(allm, 'snow'), ['events', 'sum_match', 'sum_diff', 'mtd_match', 'mtd_diff', 'no_station', 'no_cli'])); print()
