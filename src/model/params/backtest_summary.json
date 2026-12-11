@@ -1,1 +1,29 @@
-{"generated": null, "families": {}}
+{
+ "generated": "2026-12-11T07:32:27.202330Z",
+ "families": {
+  "daily high (Oct 1 \u2013 Dec 10, 2026)": {
+   "note": "Decision points every NBM cycle (4 per day). Market = mid of the last hourly candle before the decision, spread <= 20 cents. Simulated taker fills at the worse adjacent hourly ask, min edge 0.04 after fees, one position per market, 1 contract each.",
+   "rows": [
+    {
+     "name": "Model, all strikes",
+     "n": 104688,
+     "brier": 0.10928762722467429,
+     "logloss": 0.3465591881223361
+    },
+    {
+     "name": "Model, where quoted",
+     "n": 29781,
+     "brier": 0.15470358087560981,
+     "logloss": 0.4788412709890403
+    },
+    {
+     "name": "Market mid, same moments",
+     "n": 29781,
+     "brier": 0.11339528894261441,
+     "logloss": 0.35278816079181285
+    }
+   ],
+   "pnl": "Simulated: 5508 trades, P&L $-246.94 per 1-contract positions (staked $1823.61), win rate 30%. By hours to day end: {0: (2, 0.21), 6: (104, -10.2), 12: (230, -7.38), 18: (486, -11.47), 24: (727, -38.06), 30: (3959, -180.03)}"
+  }
+ }
+}

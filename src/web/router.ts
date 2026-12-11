@@ -3,6 +3,9 @@ import { runSchedule } from "../schedule";
 import { ago, cents, distBars, esc, layout, pct } from "./pages";
 import { getRisk, setRisk, takerFee } from "../trading/risk";
 import { performance } from "./performance";
+import { runPredictions } from "../engine/predict";
+import { hourlySkips } from "../engine/predictHourly";
+import { openEvents } from "../engine/markets";
 
 function json(data: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -41,6 +44,12 @@ export async function handleHttp(req: Request, env: Env, ctx: ExecutionContext):
       if (req.method !== "POST") break;
       ctx.waitUntil(runSchedule(env, Number(url.searchParams.get("t")) || Date.now()));
       return json({ started: true }, 202, extra);
+    case "/api/debug/predict": {
+      const now = Date.now();
+      const ev = await openEvents(env, ["KXTEMPNYCHS", "KXHIGH%", "KXLOW%"], now);
+      const res = await runPredictions(env, now, { temp: url.searchParams.get("temp") === "1", hourly: true });
+      return json({ open_events: [...ev.keys()].slice(0, 20), n_open: ev.size, events: res.events, stored: res.stored, hourlySkips }, 200, extra);
+    }
     case "/api/predictions":
       return json((await env.DB.prepare("SELECT * FROM latest_predictions ORDER BY close_ms").all()).results, 200, extra);
     case "/api/risk":
