@@ -61,8 +61,10 @@ export async function collectWeatherIndex(env: Env): Promise<unknown> {
       const p = f.body as IndexPoint & { config_version: string | null };
       stmts.push(
         env.DB.prepare(
-          "INSERT OR IGNORE INTO index_points (city, t_ms, v, status, contributors, receipt_basis, first_seen_ms) VALUES (?,?,?,?,?,?,?)",
-        ).bind(city, p.t, p.v ?? null, p.status, p.contributors ?? null, p.receipt_basis ?? null, now),
+          `INSERT INTO index_points (city, t_ms, v, status, contributors, receipt_basis, first_seen_ms, value_seen_ms) VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(city, t_ms) DO UPDATE SET v=excluded.v, status=excluded.status, contributors=excluded.contributors,
+             receipt_basis=excluded.receipt_basis, value_seen_ms=COALESCE(index_points.value_seen_ms, excluded.value_seen_ms)`,
+        ).bind(city, p.t, p.v ?? null, p.status, p.contributors ?? null, p.receipt_basis ?? null, now, p.v === undefined || p.v === null ? null : now),
       );
       stmts.push(
         env.DB.prepare("INSERT INTO index_revisions (city, t_ms, v, status, contributors, seen_ms) VALUES (?,?,?,?,?,?)").bind(
@@ -77,7 +79,9 @@ export async function collectWeatherIndex(env: Env): Promise<unknown> {
       for (const s of p.stations ?? []) {
         stmts.push(
           env.DB.prepare(
-            "INSERT OR IGNORE INTO index_station_readings (city, t_ms, station_id, code, source, temp_f, obs_ms, received_ms, first_seen_ms) VALUES (?,?,?,?,?,?,?,?,?)",
+            `INSERT INTO index_station_readings (city, t_ms, station_id, code, source, temp_f, obs_ms, received_ms, first_seen_ms) VALUES (?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(city, t_ms, station_id) DO UPDATE SET code=excluded.code, source=excluded.source, temp_f=excluded.temp_f,
+               obs_ms=excluded.obs_ms, received_ms=excluded.received_ms`,
           ).bind(city, p.t, s.station_id, s.code, s.source ?? null, s.temp_f ?? null, s.obs_time_ms ?? null, s.received_at_ms ?? null, now),
         );
       }

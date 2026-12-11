@@ -1,6 +1,7 @@
 import { collectCli } from "./collect/cli";
 import { collectOpenMarkets, collectSeries, collectSettlements } from "./collect/kalshi";
 import { collectMetar } from "./collect/metar";
+import { collectHfMetar } from "./collect/hfMetar";
 import { collectNbm } from "./collect/nbm";
 import { collectTwc, collectTwcWeekly } from "./collect/twc";
 import { collectIndexCalibrations, collectWeatherIndex } from "./collect/weatherIndex";
@@ -26,6 +27,7 @@ export async function runSchedule(env: Env, when: number): Promise<void> {
   const other = async () => {
     await runCollector(env, "metar", () => collectMetar(env));
     if (minute % 3 === 0) await runCollector(env, "cli", () => collectCli(env));
+    if (minute % 5 === 2) await runCollector(env, "metar_hf", () => collectHfMetar(env));
     if (minute % 5 === 1) await runCollector(env, "twc", () => collectTwc(env, { deep: minute % 30 === 1 }));
     if (minute % 30 === 4) await runCollector(env, "twc_weekly", () => collectTwcWeekly(env));
   };
