@@ -149,7 +149,10 @@ def main():
             ],
             'pnl': f"Simulated: {st['trades']} trades, P&L ${st['pnl']:.2f} per 1-contract positions (staked ${st['staked']:.2f}), win rate {st['win_rate'] if st['win_rate'] is None else round(st['win_rate'] * 100)}%. By hours to day end: {st['pnl_by_lead_h']}",
         }
-    json.dump({'generated': __import__('datetime').datetime.utcnow().isoformat() + 'Z', 'families': fam}, open(SUMMARY, 'w'), indent=1)
+    summ = json.load(open(SUMMARY)) if os.path.exists(SUMMARY) else {}
+    summ.setdefault('families', {}).update(fam)
+    summ['generated'] = __import__('datetime').datetime.utcnow().isoformat() + 'Z'
+    json.dump(summ, open(SUMMARY, 'w'), indent=1)
 
 
 if __name__ == '__main__':
