@@ -1,5 +1,12 @@
 # weather-predictions
 
+> **Ended on 2026-12-19. This repository is archived and nothing is deployed.** The Worker, its Durable
+> Object, the cron trigger, the D1 database `weather-predictions` and the R2 bucket `weather-predictions-raw`
+> were deleted, so the recorded data is gone. CI now runs checks only; it no longer deploys. Reason: Kalshi's
+> prices beat the models on every family (see "Current results"), so nothing ever traded live.
+> Redeploying would need a new D1 database (its id in `wrangler.jsonc`), a new R2 bucket, the deploy job
+> restored from git history and the Worker secrets set again.
+
 Fair-price tool for Kalshi weather markets. For each recurring weather contract it computes its own
 probability from the data that decides the outcome and shows it next to Kalshi's price.
 
@@ -58,7 +65,7 @@ the 39 CLI stations named by KXRAIN (Houston/Hobby among them) and the four weat
 
 ## Using it
 
-Open `https://weather-predictions.reloru.workers.dev/?key=<ADMIN_TOKEN>` once; a cookie keeps you signed in.
+(While deployed, until 2026-12-19.) Open `https://weather-predictions.reloru.workers.dev/?key=<ADMIN_TOKEN>` once; a cookie keeps you signed in.
 `/api/health` returns collector status as JSON.
 
 ## Development
@@ -73,8 +80,8 @@ scripts/d1.sh "SQL"      # query the remote D1 database
 
 ## Deploy
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the checks on every PR and push. On push to `main` it
-applies D1 migrations and runs `wrangler deploy`. Worker secrets (`KALSHI_API_KEY_ID`,
+GitHub Actions (`.github/workflows/ci.yml`) runs the checks on every PR and push. Until the project ended it
+also applied D1 migrations and ran `wrangler deploy` on push to `main`; that job was removed on 2026-12-19. Worker secrets (`KALSHI_API_KEY_ID`,
 `KALSHI_PRIVATE_KEY_B64` – the read-only key – and `ADMIN_TOKEN`) are set with `wrangler secret put`.
 
 ## Trading

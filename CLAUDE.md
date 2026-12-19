@@ -2,11 +2,15 @@
 
 Fair-price tool for Kalshi weather markets (Cloudflare Worker + D1 + R2 + one Durable Object).
 
+**Ended 2026-12-19; repository archived.** Worker, Durable Object, cron, D1 database and R2 bucket were deleted,
+and CI no longer deploys. The rest of this file describes the project as it ran.
+
 ## Checks
 - `npm ci && npx wrangler types && npm run check` (tsc + vitest). CI runs the same on every PR.
 
 ## Deploy
-- GitHub Actions `ci.yml`: on push to `main`, applies D1 migrations (`migrations/`) then `wrangler deploy`.
+- GitHub Actions `ci.yml` runs checks only. The deploy job (D1 migrations, then `wrangler deploy` on push to
+  `main`) was removed when the project ended; it is in git history before 2026-12-19.
 - Changes land through a PR, squash-merged. Never push to `main`.
 - Worker secrets (set with `wrangler secret put`): `KALSHI_API_KEY_ID` / `KALSHI_PRIVATE_KEY_B64`
   (the read-only "App" key, Ed25519), `ADMIN_TOKEN` (dashboard/API access).
